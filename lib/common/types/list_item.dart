@@ -12,6 +12,8 @@ abstract class ListItem extends JsonSerializable {
   void copyFrom(dynamic other);
 }
 
+abstract class ListSectionItem extends ListItem {}
+
 abstract class CustomizableListItem extends ListItem {
   SettingGroup get settings;
 

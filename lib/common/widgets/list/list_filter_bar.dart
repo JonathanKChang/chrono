@@ -62,13 +62,16 @@ class ListFilterBar<Item extends ListItem> extends StatelessWidget {
                   handleEndSelection();
                 },
               ),
-              ...customActions.map(
-                (action) => ListFilterAction(
-                  name: action.name,
-                  icon: action.icon,
-                  action: () => handleCustomAction(action),
-                ),
-              ),
+              ...customActions
+                  .where((action) =>
+                      action.shouldShow?.call(selectedIds, isSelecting) ?? true)
+                  .map(
+                    (action) => ListFilterAction(
+                      name: action.name,
+                      icon: action.icon,
+                      action: () => handleCustomAction(action),
+                    ),
+                  ),
               if (isDeleteEnabled)
                 ListFilterAction(
                   name: AppLocalizations.of(context)!.deleteAllFilteredAction,

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:clock_app/alarm/logic/update_alarms.dart';
 import 'package:clock_app/alarm/types/alarm.dart';
+import 'package:clock_app/alarm/types/alarm_group.dart';
 import 'package:clock_app/app.dart';
 import 'package:clock_app/clock/types/city.dart';
 import 'package:clock_app/common/types/tag.dart';
@@ -95,6 +96,23 @@ final backupOptions = [
       if (context.mounted) {
         setDigitalClockWidgetData(context);
       }
+    },
+  ),
+  BackupOption(
+    "alarm_groups",
+    (context) => AppLocalizations.of(context)!.alarmGroupsBackupOption,
+    encode: () async {
+      return await loadTextFile("alarm_groups");
+    },
+    decode: (context, value) async {
+      final existingItems = await loadList<AlarmGroup>("alarm_groups");
+      final itemsToAdd = listFromString<AlarmGroup>(value)
+          .where((group) => !existingItems
+              .any((existingGroup) => existingGroup.id == group.id))
+          .map((group) => AlarmGroup.from(group));
+
+      await saveList<AlarmGroup>(
+          "alarm_groups", [...itemsToAdd, ...existingItems]);
     },
   ),
   BackupOption(

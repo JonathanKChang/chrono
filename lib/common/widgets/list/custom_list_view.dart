@@ -37,6 +37,9 @@ class CustomListView<Item extends ListItem> extends StatefulWidget {
     this.initialSortIndex = 0,
     this.onChangeSortIndex,
     this.header,
+    this.getDisplayList,
+    this.sectionBuilder,
+    this.reorderHandler,
   });
 
   final List<Item> items;
@@ -60,6 +63,9 @@ class CustomListView<Item extends ListItem> extends StatefulWidget {
   final Function(int index)? onChangeSortIndex;
   final Widget? header;
   final bool isSelectable;
+  final List<ListItem> Function(List<Item> items)? getDisplayList;
+  final Widget Function(BuildContext context, ListItem section)? sectionBuilder;
+  final bool Function(int oldIndex, int newIndex)? reorderHandler;
 
   @override
   State<CustomListView> createState() => _CustomListViewState<Item>();
@@ -67,7 +73,7 @@ class CustomListView<Item extends ListItem> extends StatefulWidget {
 
 class _CustomListViewState<Item extends ListItem>
     extends State<CustomListView<Item>> {
-  late List<Item> currentList = List.from(widget.items);
+  late List<ListItem> currentList = List.from(widget.items);
   final _scrollController = ScrollController();
   // final _controller = AnimatedListController();
   late int _selectedSortIndex = widget.initialSortIndex;
@@ -123,13 +129,13 @@ class _CustomListViewState<Item extends ListItem>
       _selectedSortIndex = 0;
     }
     currentList.clear();
+    List<Item> sourceItems = widget.items;
     if (_selectedSortIndex != 0) {
       final temp = [...widget.items];
       temp.sort(widget.sortOptions[_selectedSortIndex - 1].sortFunction);
-      currentList.addAll(temp);
-    } else {
-      currentList.addAll(widget.items);
+      sourceItems = temp;
     }
+    currentList.addAll(widget.getDisplayList?.call(sourceItems) ?? sourceItems);
   }
 
   int _getItemIndex(Item item) =>
@@ -142,7 +148,18 @@ class _CustomListViewState<Item extends ListItem>
   // }
 
   bool _handleReorderItems(int oldIndex, int newIndex) {
-    if (newIndex >= widget.items.length || _selectedSortIndex != 0) {
+    if (_selectedSortIndex != 0) {
+      return false;
+    }
+    if (widget.reorderHandler != null) {
+      if (widget.reorderHandler!(oldIndex, newIndex)) {
+        _updateCurrentList();
+        widget.onModifyList?.call();
+        return true;
+      }
+      return false;
+    }
+    if (newIndex >= widget.items.length) {
       return false;
     }
     widget.onReorderItem?.call(widget.items[oldIndex]);
@@ -211,7 +228,9 @@ class _CustomListViewState<Item extends ListItem>
   }
 
   void _handleDuplicateItem(Item item) {
-    _handleAddItem(item.copy(), index: _getItemIndex(item) + 1);
+    int itemIndex = widget.items.indexWhere((element) => element.id == item.id);
+    _handleAddItem(item.copy(),
+        index: itemIndex == -1 ? widget.items.length : itemIndex + 1);
   }
 
   void _scrollToIndex(int index) {
@@ -295,7 +314,14 @@ class _CustomListViewState<Item extends ListItem>
 
   _getItemBuilder() {
     return (BuildContext context, int index) {
-      Item item = currentList[index];
+      ListItem listEntry = currentList[index];
+      if (listEntry is ListSectionItem) {
+        return KeyedSubtree(
+          key: ValueKey(listEntry.id),
+          child: widget.sectionBuilder!(context, listEntry),
+        );
+      }
+      Item item = listEntry as Item;
       for (var filter in widget.listFilters) {
         if (!filter.filterFunction(item)) {
           return Container(key: ValueKey(item));

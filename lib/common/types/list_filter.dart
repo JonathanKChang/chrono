@@ -318,9 +318,11 @@ class ListFilterCustomAction<Item extends ListItem> {
   final IconData icon;
   final Color? color;
   final Function(List<Item>) action;
+  final bool Function(List<int> selectedIds, bool isSelecting)? shouldShow;
 
   ListFilterCustomAction(
       {this.color,
+      this.shouldShow,
       required this.name,
       required this.icon,
       required this.action});

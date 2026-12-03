@@ -12,6 +12,7 @@ import 'package:clock_app/timer/types/time_duration.dart';
 import 'package:clock_app/timer/types/timer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:clock_app/alarm/logic/schedule_alarm.dart';
+import 'package:clock_app/alarm/logic/alarm_group_state.dart';
 import 'package:clock_app/alarm/logic/update_alarms.dart';
 import 'package:clock_app/alarm/types/alarm.dart';
 import 'package:clock_app/alarm/types/ringing_manager.dart';
@@ -28,7 +29,8 @@ const String setAlarmVolumePortName = "setAlarmVolumePort";
 @pragma('vm:entry-point')
 void triggerScheduledNotification(int scheduleId, Json params) async {
   FlutterError.onError = (FlutterErrorDetails details) {
-    logger.f("Error in triggerScheduledNotification isolate: ${details.exception.toString()}");
+    logger.f(
+        "Error in triggerScheduledNotification isolate: ${details.exception.toString()}");
   };
 
   logger.t(
@@ -109,6 +111,10 @@ void triggerAlarm(int scheduleId, Json params) async {
   }
   if (alarm.isEnabled == false) {
     logger.i("Skipping alarm $scheduleId because it is disabled");
+    return;
+  }
+  if (!isAlarmGroupEnabledForGroupId(alarm.groupId)) {
+    logger.i("Skipping alarm $scheduleId because its group is disabled");
     return;
   }
   if (alarm.shouldSkipNextAlarm) {
@@ -192,8 +198,10 @@ void stopAlarm(int scheduleId, AlarmStopAction action,
       await updateAlarmById(scheduleId,
           (alarm) async => await alarm.snooze(seconds: snoozeSeconds));
     } else {
-      await updateAlarmById(scheduleId, (alarm) async =>
-          await alarm.snooze(minutes: alarm.snoozeLength.toInt()));
+      await updateAlarmById(
+          scheduleId,
+          (alarm) async =>
+              await alarm.snooze(minutes: alarm.snoozeLength.toInt()));
     }
     // await createSnoozeNotification(scheduleId);
   } else if (action == AlarmStopAction.dismiss) {
@@ -247,8 +255,9 @@ void triggerTimer(int scheduleId, Json params) async {
 }
 
 void stopTimer(int scheduleId, AlarmStopAction action,
-      {int? snoozeSeconds}) async {
-  logger.i("Stopping timer $scheduleId with action: ${action.name}, snoozeSeconds=$snoozeSeconds");
+    {int? snoozeSeconds}) async {
+  logger.i(
+      "Stopping timer $scheduleId with action: ${action.name}, snoozeSeconds=$snoozeSeconds");
   ClockTimer? timer = getTimerById(scheduleId);
   if (timer == null) return;
   if (action == AlarmStopAction.snooze) {
@@ -270,8 +279,8 @@ void stopTimer(int scheduleId, AlarmStopAction action,
     // Repeat: reset and restart instead of stopping
     if (timer.shouldRepeat) {
       RingingManager.stopAllTimers();
-      updateTimerById(scheduleId, (timer) async =>
-          await timer.snooze(onRepeat: true));
+      updateTimerById(
+          scheduleId, (timer) async => await timer.snooze(onRepeat: true));
       return;
     }
     // If there was an alarm already ringing when the timer was triggered,
