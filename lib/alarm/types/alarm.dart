@@ -1,4 +1,5 @@
 import 'package:audio_session/audio_session.dart';
+import 'package:clock_app/alarm/logic/alarm_group_state.dart';
 import 'package:clock_app/alarm/logic/alarm_reminder_notifications.dart';
 import 'package:clock_app/alarm/logic/schedule_alarm.dart';
 import 'package:clock_app/alarm/types/alarm_runner.dart';
@@ -40,6 +41,7 @@ class Alarm extends CustomizableListItem {
   late Time _time;
   bool _isEnabled = true;
   bool _markedForDeletion = false;
+  int? groupId;
   // bool _isFinished = false;
   DateTime? _snoozeTime;
   Duration _snoozeDuration = Duration.zero;
@@ -140,6 +142,7 @@ class Alarm extends CustomizableListItem {
   Alarm.fromAlarm(Alarm alarm)
       : _isEnabled = alarm._isEnabled,
         _time = alarm._time,
+        groupId = alarm.groupId,
         _snoozeCount = alarm._snoozeCount,
         _snoozeTime = alarm._snoozeTime,
         _markedForDeletion = alarm._markedForDeletion,
@@ -153,6 +156,7 @@ class Alarm extends CustomizableListItem {
   void copyFrom(dynamic other) {
     _isEnabled = other._isEnabled;
     _time = other._time;
+    groupId = other.groupId;
     _snoozeCount = other._snoozeCount;
     _snoozeTime = other._snoozeTime;
     _snoozeDuration = other._snoozeDuration;
@@ -254,6 +258,10 @@ class Alarm extends CustomizableListItem {
   Future<void> schedule(String description) async {
     _isEnabled = true;
 
+    if (!isAlarmGroupEnabledForGroupId(groupId)) {
+      return;
+    }
+
     // Only one of the schedules can be active at a time
     // So we cancel all others and schedule the active one
     for (var schedule in _schedules) {
@@ -285,7 +293,13 @@ class Alarm extends CustomizableListItem {
   //   await cancelAlarmReminderNotification(id);
   // }
 
-  Future<void> cancelAllSchedules() async {}
+  Future<void> cancelAllSchedules() async {
+    for (var schedule in _schedules) {
+      await schedule.cancel();
+    }
+    await cancelAlarm(id, ScheduledNotificationType.alarm);
+    await updateReminderNotification();
+  }
 
   Future<void> cancel() async {
     cancelSkip();
@@ -296,7 +310,12 @@ class Alarm extends CustomizableListItem {
   }
 
   Future<void> enable(String description) async {
+    _isEnabled = true;
     _unSnooze();
+    if (!isAlarmGroupEnabledForGroupId(groupId)) {
+      await cancelAllSchedules();
+      return;
+    }
     await schedule(description);
   }
 
@@ -333,6 +352,11 @@ class Alarm extends CustomizableListItem {
         cancelSkip();
       }
 
+      if (!isAlarmGroupEnabledForGroupId(groupId)) {
+        await cancelAllSchedules();
+        return;
+      }
+
       await schedule(description);
 
       if (isSnoozed) {
@@ -359,8 +383,7 @@ class Alarm extends CustomizableListItem {
     }
   }
 
-  void setRingtone(BuildContext context, int index) {
-  }
+  void setRingtone(BuildContext context, int index) {}
 
   void setTime(Time time) {
     _time = time;
@@ -403,6 +426,7 @@ class Alarm extends CustomizableListItem {
         ? Time.fromJson(json['timeOfDay'])
         : Time.now();
     _isEnabled = json['enabled'] ?? false;
+    groupId = json['groupId'];
     _markedForDeletion = json['markedForDeletion'] ?? false;
     // _isFinished = json['finished'] ?? false;
     _skippedTime = json['skippedTime'] != null
@@ -445,6 +469,7 @@ class Alarm extends CustomizableListItem {
   Json toJson() => {
         'timeOfDay': _time.toJson(),
         'enabled': _isEnabled,
+        'groupId': groupId,
         'markedForDeletion': _markedForDeletion,
         // 'finished': _isFinished,
         'snoozeTime': snoozeTime?.millisecondsSinceEpoch,

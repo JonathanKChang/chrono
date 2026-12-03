@@ -22,6 +22,9 @@ class AlarmCard extends StatefulWidget {
     required this.onPressDuplicate,
     required this.onDismiss,
     required this.onSkipChange,
+    this.isGroupEnabled = true,
+    this.onPressMoveToGroup,
+    this.onPressRemoveFromGroup,
   });
 
   final Alarm alarm;
@@ -30,6 +33,9 @@ class AlarmCard extends StatefulWidget {
   final void Function(bool) onSkipChange;
   final VoidCallback onPressDelete;
   final VoidCallback onPressDuplicate;
+  final bool isGroupEnabled;
+  final VoidCallback? onPressMoveToGroup;
+  final VoidCallback? onPressRemoveFromGroup;
 
   @override
   State<AlarmCard> createState() => _AlarmCardState();
@@ -87,6 +93,7 @@ class _AlarmCardState extends State<AlarmCard> {
   @override
   Widget build(BuildContext context) {
     TimeIcon timeOfDayIcon = getTimeIcon(widget.alarm.time);
+    bool isEffectivelyEnabled = widget.alarm.isEnabled && widget.isGroupEnabled;
 
     ThemeData theme = Theme.of(context);
     ColorScheme colorScheme = theme.colorScheme;
@@ -104,10 +111,17 @@ class _AlarmCardState extends State<AlarmCard> {
         );
       }
       if (widget.alarm.canBeDisabled) {
-        return Switch(
+        Widget enableSwitch = Switch(
           value: widget.alarm.isEnabled,
           onChanged: widget.onEnabledChange,
         );
+        if (!widget.isGroupEnabled) {
+          enableSwitch = Opacity(
+            opacity: 0.5,
+            child: enableSwitch,
+          );
+        }
+        return enableSwitch;
       }
       return TextButton(
         child: Text(AppLocalizations.of(context)!.dismissAlarmButton,
@@ -151,7 +165,7 @@ class _AlarmCardState extends State<AlarmCard> {
                     Text(
                       widget.alarm.label,
                       style: textTheme.bodyLarge?.copyWith(
-                        color: widget.alarm.isEnabled
+                        color: isEffectivelyEnabled
                             ? colorScheme.onSurface.withOpacity(0.8)
                             : colorScheme.onSurface.withOpacity(0.6),
                       ),
@@ -164,7 +178,7 @@ class _AlarmCardState extends State<AlarmCard> {
                       DigitalClockDisplay(
                           dateTime: widget.alarm.time.toDateTime(),
                           scale: 0.6,
-                          color: widget.alarm.isEnabled
+                          color: isEffectivelyEnabled
                               ? null
                               : colorScheme.onSurface.withOpacity(0.6)),
                     ],
@@ -173,7 +187,7 @@ class _AlarmCardState extends State<AlarmCard> {
                     children: [
                       Icon(
                         timeOfDayIcon.icon,
-                        color: widget.alarm.isEnabled
+                        color: isEffectivelyEnabled
                             ? timeOfDayIcon.color
                             : colorScheme.onSurface.withOpacity(0.6),
                         size: 24,
@@ -185,7 +199,7 @@ class _AlarmCardState extends State<AlarmCard> {
                               context, widget.alarm, dateFormat, timeFormat),
                           maxLines: 2,
                           style: textTheme.bodyMedium?.copyWith(
-                            color: widget.alarm.isEnabled
+                            color: isEffectivelyEnabled
                                 ? colorScheme.onSurface.withOpacity(0.8)
                                 : colorScheme.onSurface.withOpacity(0.6),
                           ),
@@ -203,6 +217,19 @@ class _AlarmCardState extends State<AlarmCard> {
               // const SizedBox(width: 8),
               getActionButton(),
               CardEditMenu(actions: [
+                if (widget.onPressMoveToGroup != null)
+                  MenuAction(
+                    AppLocalizations.of(context)!.moveToGroupAction,
+                    (context) => widget.onPressMoveToGroup!(),
+                    Icons.drive_file_move_rounded,
+                  ),
+                if (widget.alarm.groupId != null &&
+                    widget.onPressRemoveFromGroup != null)
+                  MenuAction(
+                    AppLocalizations.of(context)!.removeFromGroupAction,
+                    (context) => widget.onPressRemoveFromGroup!(),
+                    Icons.link_off_rounded,
+                  ),
                 if (widget.alarm.canBeSkipped)
                   MenuAction(
                     widget.alarm.shouldSkipNextAlarm

@@ -78,7 +78,10 @@ class PersistentListView<Item extends ListItem> extends StatefulWidget {
     this.customActions = const [],
     this.sortOptions = const [],
     this.header,
-    this.onSaveItems ,
+    this.onSaveItems,
+    this.getDisplayList,
+    this.sectionBuilder,
+    this.reorderHandler,
     // this.initialSortIndex = 0,
   });
 
@@ -96,12 +99,15 @@ class PersistentListView<Item extends ListItem> extends StatefulWidget {
   final bool reloadOnPop;
   final bool isSelectable;
   final bool shouldInsertOnTop;
-      final Widget? header;
+  final Widget? header;
   // final int initialSortIndex;
   final List<ListFilterItem<Item>> listFilters;
   final List<ListFilterCustomAction<Item>> customActions;
   final List<ListSortOption<Item>> sortOptions;
   final Function(List<Item> items)? onSaveItems;
+  final List<ListItem> Function(List<Item> items)? getDisplayList;
+  final Widget Function(BuildContext context, ListItem section)? sectionBuilder;
+  final bool Function(int oldIndex, int newIndex)? reorderHandler;
 
   @override
   State<PersistentListView> createState() => _PersistentListViewState<Item>();
@@ -130,8 +136,7 @@ class _PersistentListViewState<Item extends ListItem>
         _initialSortIndex =
             int.parse(loadTextFileSync("${widget.saveTag}-sort-index"));
       }
-    }
-    else {
+    } else {
       _initialSortIndex = 0;
     }
   }
@@ -139,7 +144,7 @@ class _PersistentListViewState<Item extends ListItem>
   @override
   void dispose() {
     ListenerManager.removeOnChangeListener(widget.saveTag, _loadItems);
-    
+
     super.dispose();
   }
 
@@ -161,12 +166,11 @@ class _PersistentListViewState<Item extends ListItem>
     }
   }
 
-  void _saveItems () async {
+  void _saveItems() async {
     if (widget.saveTag.isNotEmpty) {
       await saveList<Item>(widget.saveTag, _items);
     }
     widget.onSaveItems?.call(_items);
-      
   }
 
   void _handleChangeSort(int index) {
@@ -197,6 +201,9 @@ class _PersistentListViewState<Item extends ListItem>
       initialSortIndex: _initialSortIndex,
       onChangeSortIndex: _handleChangeSort,
       header: widget.header,
+      getDisplayList: widget.getDisplayList,
+      sectionBuilder: widget.sectionBuilder,
+      reorderHandler: widget.reorderHandler,
     );
   }
 }

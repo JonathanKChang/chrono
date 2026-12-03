@@ -1,19 +1,26 @@
 import 'package:clock_app/alarm/data/alarm_list_filters.dart';
 import 'package:clock_app/alarm/data/alarm_sort_options.dart';
+import 'package:clock_app/alarm/logic/alarm_group_state.dart';
+import 'package:clock_app/alarm/logic/alarm_groups.dart';
 import 'package:clock_app/alarm/logic/new_alarm_snackbar.dart';
 import 'package:clock_app/alarm/types/alarm.dart';
+import 'package:clock_app/alarm/types/alarm_group.dart';
 import 'package:clock_app/alarm/utils/next_alarm.dart';
 import 'package:clock_app/alarm/widgets/alarm_card.dart';
 import 'package:clock_app/alarm/widgets/alarm_description.dart';
+import 'package:clock_app/alarm/widgets/alarm_group_card.dart';
 import 'package:clock_app/alarm/widgets/alarm_time_picker.dart';
 import 'package:clock_app/audio/logic/ringtones.dart';
 import 'package:clock_app/common/logic/customize_screen.dart';
 import 'package:clock_app/common/types/file_item.dart';
 import 'package:clock_app/common/types/list_filter.dart';
+import 'package:clock_app/common/types/list_item.dart';
 import 'package:clock_app/common/types/picker_result.dart';
 import 'package:clock_app/common/types/time.dart';
 import 'package:clock_app/common/utils/snackbar.dart';
 import 'package:clock_app/common/widgets/fab.dart';
+import 'package:clock_app/common/widgets/fields/input_bottom_sheet.dart';
+import 'package:clock_app/common/widgets/list/action_bottom_sheet.dart';
 import 'package:clock_app/common/widgets/list/customize_list_item_screen.dart';
 import 'package:clock_app/common/widgets/list/persistent_list_view.dart';
 import 'package:clock_app/common/widgets/time_picker.dart';
@@ -22,7 +29,6 @@ import 'package:clock_app/settings/data/settings_schema.dart';
 import 'package:clock_app/settings/types/setting.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
-
 
 class AlarmScreen extends StatefulWidget {
   const AlarmScreen({super.key, this.actionController});
@@ -35,6 +41,7 @@ class AlarmScreen extends StatefulWidget {
 
 class _AlarmScreenState extends State<AlarmScreen> {
   final _listController = PersistentListController<Alarm>();
+  final Set<int> _collapsedGroupIds = {};
   late Setting _showInstantAlarmButton;
   late Setting _showFilters;
   late Setting _showSort;
@@ -130,10 +137,8 @@ class _AlarmScreenState extends State<AlarmScreen> {
       DateTime? nextScheduleDateTime = alarm.currentScheduleDateTime;
       if (nextScheduleDateTime == null) return;
       ScaffoldMessenger.of(context).showSnackBar(getThemedSnackBar(
-      context,
-          getNewAlarmText(context, alarm),
-          fab: true,
-          navBar: true));
+          context, getNewAlarmText(context, alarm),
+          fab: true, navBar: true));
     });
   }
 
@@ -183,6 +188,240 @@ class _AlarmScreenState extends State<AlarmScreen> {
       alarm.setShouldSkip(value);
     }
     _listController.changeItems((alarms) {});
+  }
+
+  List<ListItem> _getDisplayItems(List<Alarm> alarms) {
+    return buildGroupedAlarmDisplayList(
+        alarms, loadAlarmGroups(), _collapsedGroupIds);
+  }
+
+  Widget _buildGroupHeader(BuildContext context, ListItem section) {
+    if (section is! AlarmGroup) return const SizedBox.shrink();
+    return AlarmGroupCard(
+      group: section,
+      childCount: getAlarmGroupChildCount(section, _listController.getItems()),
+      isExpanded: !_collapsedGroupIds.contains(section.id),
+      onEnabledChange: (value) => _handleGroupEnabledChange(section, value),
+      onToggleExpanded: () => _handleToggleGroupExpanded(section),
+      onPressDelete: () => _handleDeleteGroup(section),
+    );
+  }
+
+  void _handleToggleGroupExpanded(AlarmGroup group) {
+    setState(() {
+      if (!_collapsedGroupIds.remove(group.id)) {
+        _collapsedGroupIds.add(group.id);
+      }
+    });
+    _listController.changeItems((alarms) {}, callOnModifyList: false);
+  }
+
+  Future<void> _handleGroupEnabledChange(AlarmGroup group, bool value) async {
+    await setAlarmGroupEnabled(group, value, _listController.getItems());
+    _listController.changeItems((alarms) {});
+    setState(() {
+      nextAlarm = getNextAlarm();
+    });
+  }
+
+  Future<bool> _confirmDeleteAlarmGroup() async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              title: Text(
+                  AppLocalizations.of(context)!.deleteAlarmGroupDialogTitle),
+              content: Text(
+                  AppLocalizations.of(context)!.deleteAlarmGroupDialogMessage),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: Text(AppLocalizations.of(context)!.cancelButton),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: Text(
+                    AppLocalizations.of(context)!.deleteButton,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              ],
+            );
+          },
+        ) ??
+        false;
+  }
+
+  Future<void> _handleDeleteGroup(AlarmGroup group) async {
+    if (!await _confirmDeleteAlarmGroup()) return;
+    await deleteAlarmGroup(group, _listController.getItems());
+    _listController.changeItems((alarms) {});
+    setState(() {
+      nextAlarm = getNextAlarm();
+    });
+  }
+
+  Future<String?> _showAlarmGroupNameInput() {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: true,
+      builder: (BuildContext context) {
+        return InputBottomSheet(
+          title: AppLocalizations.of(context)!.groupNameLabel,
+          description: "",
+          initialValue: "",
+          hintText: AppLocalizations.of(context)!.groupNameLabel,
+          isInputRequired: true,
+          onChange: (value) {},
+        );
+      },
+    );
+  }
+
+  Future<void> _refreshAlarmsAfterGroupChange() async {
+    _listController.changeItems((alarms) {});
+    await removeEmptyAlarmGroups(_listController.getItems());
+    setState(() {
+      nextAlarm = getNextAlarm();
+    });
+  }
+
+  Future<void> _handleCreateAlarmGroup(List<Alarm> alarms) async {
+    final name = await _showAlarmGroupNameInput();
+    if (name == null || name.trim().isEmpty) return;
+    await createAlarmGroup(name.trim(), alarms);
+    await _refreshAlarmsAfterGroupChange();
+  }
+
+  Future<void> _handleRemoveAlarmFromGroup(Alarm alarm) async {
+    await moveAlarmsToGroup([alarm], null);
+    await _refreshAlarmsAfterGroupChange();
+  }
+
+  Future<void> _handleMoveAlarmsToGroup(List<Alarm> alarms) async {
+    final movedAlarms = List<Alarm>.from(alarms);
+    AlarmGroup? selectedGroup;
+    var shouldCreateNewGroup = false;
+    var shouldRemoveGroup = false;
+    final selectableGroups =
+        getSelectableAlarmGroups(_listController.getItems());
+    final hasGroupedAlarms = movedAlarms.any((alarm) => alarm.groupId != null);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: true,
+      builder: (BuildContext context) {
+        return ActionBottomSheet(
+          title: AppLocalizations.of(context)!.moveToGroupAction,
+          actions: [
+            ListFilterAction(
+              name: AppLocalizations.of(context)!.newGroupAction,
+              icon: Icons.create_new_folder_rounded,
+              action: () {
+                shouldCreateNewGroup = true;
+              },
+            ),
+            ...selectableGroups.map(
+              (group) => ListFilterAction(
+                name: group.name,
+                icon: Icons.folder_rounded,
+                action: () {
+                  selectedGroup = group;
+                },
+              ),
+            ),
+            if (hasGroupedAlarms)
+              ListFilterAction(
+                name: AppLocalizations.of(context)!.noGroupAction,
+                icon: Icons.folder_off_rounded,
+                action: () {
+                  shouldRemoveGroup = true;
+                },
+              ),
+          ],
+        );
+      },
+    );
+
+    if (shouldCreateNewGroup) {
+      await _handleCreateAlarmGroup(movedAlarms);
+      return;
+    }
+    if (selectedGroup != null) {
+      await moveAlarmsToGroup(movedAlarms, selectedGroup);
+    } else if (shouldRemoveGroup) {
+      await moveAlarmsToGroup(movedAlarms, null);
+    } else {
+      return;
+    }
+    await _refreshAlarmsAfterGroupChange();
+  }
+
+  bool _handleReorderAlarms(int oldDisplayIndex, int newDisplayIndex) {
+    final alarms = _listController.getItems();
+    final display = _getDisplayItems(alarms);
+    if (oldDisplayIndex < 0 ||
+        oldDisplayIndex >= display.length ||
+        newDisplayIndex < 0 ||
+        newDisplayIndex > display.length) {
+      return false;
+    }
+    final draggedEntry = display[oldDisplayIndex];
+    if (draggedEntry is! Alarm) return false;
+
+    int? getEffectiveGroupId(ListItem entry) {
+      if (entry is! Alarm) return null;
+      final groupId = entry.groupId;
+      if (groupId == null) return null;
+      return display.any((displayEntry) =>
+              displayEntry is AlarmGroup && displayEntry.id == groupId)
+          ? groupId
+          : null;
+    }
+
+    final draggedGroupId = getEffectiveGroupId(draggedEntry);
+
+    Alarm? findNeighbor(bool searchBackward) {
+      if (searchBackward) {
+        for (int i = newDisplayIndex - 1; i >= 0; i--) {
+          final entry = display[i];
+          if (entry is Alarm &&
+              entry.id != draggedEntry.id &&
+              getEffectiveGroupId(entry) == draggedGroupId) {
+            return entry;
+          }
+        }
+      } else {
+        for (int i = newDisplayIndex; i < display.length; i++) {
+          final entry = display[i];
+          if (entry is Alarm &&
+              entry.id != draggedEntry.id &&
+              getEffectiveGroupId(entry) == draggedGroupId) {
+            return entry;
+          }
+        }
+      }
+      return null;
+    }
+
+    final predecessor = findNeighbor(true);
+    final successor = findNeighbor(false);
+    if (predecessor == null && successor == null) return false;
+
+    alarms.removeWhere((alarm) => alarm.id == draggedEntry.id);
+    if (predecessor != null) {
+      final predecessorIndex =
+          alarms.indexWhere((alarm) => alarm.id == predecessor.id);
+      alarms.insert(predecessorIndex + 1, draggedEntry);
+    } else {
+      final successorIndex =
+          alarms.indexWhere((alarm) => alarm.id == successor!.id);
+      alarms.insert(successorIndex, draggedEntry);
+    }
+    return true;
   }
 
   Future<void> _handleDismissAlarm(Alarm alarm) async {
@@ -242,6 +481,21 @@ class _AlarmScreenState extends State<AlarmScreen> {
 
     return [
       ListFilterCustomAction(
+          name: AppLocalizations.of(context)!.groupAlarmsAction,
+          icon: Icons.create_new_folder_rounded,
+          shouldShow: (selectedIds, isSelecting) =>
+              isSelecting && selectedIds.length >= 2,
+          action: (alarms) {
+            _handleCreateAlarmGroup(alarms);
+          }),
+      ListFilterCustomAction(
+          name: AppLocalizations.of(context)!.moveToGroupAction,
+          icon: Icons.drive_file_move_rounded,
+          shouldShow: (selectedIds, isSelecting) => isSelecting,
+          action: (alarms) {
+            _handleMoveAlarmsToGroup(alarms);
+          }),
+      ListFilterCustomAction(
           name: AppLocalizations.of(context)!.enableAllFilteredAlarmsAction,
           icon: Icons.alarm_on_rounded,
           action: (alarms) {
@@ -282,6 +536,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final alarmGroups = loadAlarmGroups();
     return Stack(
       children: [
         PersistentListView<Alarm>(
@@ -289,11 +544,15 @@ class _AlarmScreenState extends State<AlarmScreen> {
           listController: _listController,
           itemBuilder: (alarm) => AlarmCard(
             alarm: alarm,
+            isGroupEnabled:
+                isAlarmGroupEnabledForGroupId(alarm.groupId, alarmGroups),
             onEnabledChange: (value) => _handleEnableChangeAlarm(alarm, value),
             onPressDelete: () => _handleDeleteAlarm(alarm),
             onPressDuplicate: () => _listController.duplicateItem(alarm),
             onDismiss: () => _handleDismissAlarm(alarm),
             onSkipChange: (value) => _handleSkipChange(alarm, value),
+            onPressMoveToGroup: () => _handleMoveAlarmsToGroup([alarm]),
+            onPressRemoveFromGroup: () => _handleRemoveAlarmFromGroup(alarm),
           ),
           onTapItem: (alarm, index) => _handleCustomizeAlarm(alarm),
           onAddItem: (alarm) async {
@@ -305,7 +564,8 @@ class _AlarmScreenState extends State<AlarmScreen> {
           },
           placeholderText: AppLocalizations.of(context)!.noAlarmMessage,
           reloadOnPop: true,
-          onSaveItems: (items) {
+          onSaveItems: (items) async {
+            await removeEmptyAlarmGroups(items);
             nextAlarm = getNextAlarm();
             setState(() {});
           },
@@ -314,6 +574,9 @@ class _AlarmScreenState extends State<AlarmScreen> {
           listFilters: _getListFilterItems(),
           customActions: _getCustomActions(),
           sortOptions: _showSort.value ? alarmSortOptions : [],
+          getDisplayList: _getDisplayItems,
+          sectionBuilder: _buildGroupHeader,
+          reorderHandler: _handleReorderAlarms,
         ),
         FAB(
           onPressed: handleAddAlarmActon,
